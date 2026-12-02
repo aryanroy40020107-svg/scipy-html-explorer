@@ -1,0 +1,59 @@
+name: Build and Deploy SciPy Explorer
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout script repository
+        uses: actions/checkout@v4
+
+      - name: Sparse-checkout SciPy Milestones (v0.7.0 -> v1.4.0 -> Latest)
+        run: |
+          mkdir -p /tmp/repos
+          SP_HOST="github.com"
+          SP_PATH="scipy/scipy.git"
+          SP_REPO="https://${SP_HOST}/${SP_PATH}"
+
+          T07=$(git ls-remote --tags --refs "$SP_REPO" 'refs/tags/v0.7.*' | awk -F/ '{print $3}' | sort -V | head -n 1)
+
+          git clone --depth 1 --filter=blob:none --sparse --branch "$T07" "$SP_REPO" "/tmp/repos/scipy-0.7.0"
+          git -C "/tmp/repos/scipy-0.7.0" sparse-checkout set --no-cone \
+            scipy/sparse/sparsetools \
+            scipy/linalg/decomp.py \
+            scipy/optimize/optimize.py
+
+          git clone --depth 1 --filter=blob:none --sparse --branch "v1.4.0" "$SP_REPO" "/tmp/repos/scipy-1.4.0"
+          git -C "/tmp/repos/scipy-1.4.0" sparse-checkout set --no-cone \
+            scipy/sparse/sparsetools \
+            scipy/fft/_pocketfft \
+            scipy/linalg/_decomp.py \
+            scipy/optimize/_optimize.py
+
+          git clone --depth 1 --filter=blob:none --sparse "$SP_REPO" "/tmp/repos/scipy-latest"
+          git -C "/tmp/repos/scipy-latest" sparse-checkout set --no-cone \
+            scipy/sparse/sparsetools \
+            scipy/fft/_pocketfft \
+            scipy/linalg/_decomp.py \
+            scipy/optimize/_optimize.py
+
+      - name: Generate Multi-Version Clickable HTML
+        run: |
+          python3 build_html.py /tmp/repos /tmp/site
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: /tmp/site
+
+      - name: Deploy to GitHub Pages
+        uses: actions/deploy-pages@v4
